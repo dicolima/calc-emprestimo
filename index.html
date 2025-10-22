@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Calculadora de Empréstimo</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#06b6d4;--muted:#9ca3af;color-scheme:light}
+    *{box-sizing:border-box;font-family:Inter,Segoe UI,Arial,sans-serif}
+    body{margin:0;min-height:100vh;background:linear-gradient(180deg,#f8fafc 0%,#eef2f7 100%);display:flex;align-items:center;justify-content:center;padding:28px}
+    .wrap{width:100%;max-width:920px;background:white;border-radius:12px;box-shadow:0 8px 30px rgba(2,6,23,0.12);padding:22px}
+    h1{margin:0 0 8px;font-size:20px}
+    p.lead{margin:0 0 18px;color:var(--muted)}
+    .grid{display:grid;grid-template-columns:1fr 360px;gap:18px}
+    .card{background:#fbfcff;border-radius:10px;padding:14px;border:1px solid #eef2f6}
+    label{display:block;font-size:13px;margin-bottom:6px}
+    input[type="number"],select{width:100%;padding:10px;border-radius:8px;border:1px solid #e6eef6;font-size:14px}
+    .row{display:flex;gap:10px}
+    .row > *{flex:1}
+    .muted{color:var(--muted);font-size:13px}
+    button.btn{display:inline-block;padding:10px 14px;border-radius:8px;border:0;background:var(--accent);color:white;font-weight:600;cursor:pointer}
+    .results{display:flex;flex-direction:column;gap:8px}
+    .kpi{display:flex;justify-content:space-between;padding:10px;border-radius:8px;background:#f8fafc;border:1px solid #eef2f6}
+    table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}
+    th,td{padding:8px;border-bottom:1px solid #eef2f6;text-align:right}
+    th{background:#ffffff;text-align:right;font-weight:700}
+    .small{font-size:12px;color:var(--muted)}
+    .center{display:flex;align-items:center;gap:8px}
+    footer.small{margin-top:12px;color:var(--muted);font-size:12px}
+    @media(max-width:880px){.grid{grid-template-columns:1fr}.card{padding:12px}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Calculadora de Empréstimo</h1>
+    <p class="lead">Informe o valor do empréstimo, a taxa e o número de parcelas. A calculadora usa o sistema de parcelas fixas (tabela Price) por padrão e mostra o montante total pago e a tabela de amortização.</p>
+
+    <div class="grid">
+      <div class="card">
+        <form id="loanForm" onsubmit="return false">
+          <label>Valor do empréstimo (R$)</label>
+          <input id="principal" type="number" min="0" step="0.01" value="5000">
+
+          <div style="height:10px"></div>
+
+          <div class="row">
+            <div>
+              <label>Taxa (%)</label>
+              <input id="rate" type="number" step="0.0001" min="0" value="2">
+            </div>
+            <div>
+              <label>Unidade da taxa</label>
+              <select id="rateUnit">
+                <option value="perPeriod">Por parcela (ex: mensal)</option>
+                <option value="annual">Anual — convertendo para mensal</option>
+              </select>
+            </div>
+          </div>
+
+          <div style="height:10px"></div>
+
+          <div class="row">
+            <div>
+              <label>Número de parcelas</label>
+              <input id="n" type="number" min="1" step="1" value="12">
+            </div>
+            <div>
+              <label>Formato</label>
+              <select id="mode">
+                <option value="price">Parcelas fixas (Price)</option>
+                <option value="simple">Juros simples — parcela igual ao principal/n + juros total</option>
+              </select>
+            </div>
+          </div>
+
+          <div style="height:12px"></div>
+
+          <div class="center">
+            <button class="btn" id="calcBtn">Calcular</button>
+            <button type="button" id="resetBtn">Resetar</button>
+          </div>
+        </form>
+
+        <footer class="small">Dica: se você informou a taxa anual, ela será convertida para taxa mensal dividindo por 12. Para outros períodos, ajuste a taxa manualmente.</footer>
+      </div>
+
+      <div class="card">
+        <div class="results">
+          <div class="kpi"><div>Parcela (R$)</div><div id="monthly">—</div></div>
+          <div class="kpi"><div>Total pago (R$)</div><div id="totalPaid">—</div></div>
+          <div class="kpi"><div>Total de juros (R$)</div><div id="totalInterest">—</div></div>
+
+          <div id="scheduleWrap" style="max-height:360px;overflow:auto;background:transparent;padding-top:6px"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function toBRL(v){ return Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+
+    function calcPrice(P, i, n){
+      if (i === 0) return P / n;
+      return P * (i / (1 - Math.pow(1 + i, -n)));
+    }
+
+    function calculate(){
+      const P = parseFloat(document.getElementById('principal').value) || 0;
+      let rate = parseFloat(document.getElementById('rate').value) || 0;
+      const rateUnit = document.getElementById('rateUnit').value;
+      const n = parseInt(document.getElementById('n').value) || 1;
+      const mode = document.getElementById('mode').value;
+
+      // Converter taxa
+      let i;
+      if (rateUnit === 'annual') {
+        i = rate / 100 / 12; // taxa mensal aproximada
+      } else {
+        i = rate / 100; // já está na base por parcela
+      }
+
+      let monthly = 0;
+      let totalPaid = 0;
+      let totalInterest = 0;
+      let schedule = [];
+
+      if (mode === 'price'){
+        monthly = calcPrice(P, i, n);
+
+        // gerar tabela de amortização (price)
+        let balance = P;
+        for (let k=1;k<=n;k++){
+          const interest = balance * i;
+          const amort = monthly - interest;
+          balance = Math.max(0, balance - amort);
+          schedule.push({parcel:k,parcela:monthly,juros:interest,amort:amort,saldo:balance});
+        }
+        totalPaid = monthly * n;
+        totalInterest = totalPaid - P;
+      } else {
+        // juros simples total: P * i * n
+        const interestTotal = P * i * n;
+        const amort = P / n;
+        monthly = amort + (interestTotal / n);
+        totalPaid = monthly * n;
+        totalInterest = interestTotal;
+        let balance = P;
+        for (let k=1;k<=n;k++){
+          const interest = interestTotal / n;
+          balance = Math.max(0, balance - amort);
+          schedule.push({parcel:k,parcela:monthly,juros:interest,amort:amort,saldo:balance});
+        }
+      }
+
+      document.getElementById('monthly').textContent = toBRL(monthly);
+      document.getElementById('totalPaid').textContent = toBRL(totalPaid);
+      document.getElementById('totalInterest').textContent = toBRL(totalInterest);
+
+      // mostrar tabela
+      const wrap = document.getElementById('scheduleWrap');
+      let html = '<table><thead><tr><th style="text-align:left">Parcela</th><th>Valor (R$)</th><th>Juros (R$)</th><th>Amortização (R$)</th><th>Saldo (R$)</th></tr></thead><tbody>';
+      schedule.forEach(row=>{
+        html += `<tr><td style="text-align:left">${row.parcel}</td><td>${toBRL(row.parcela)}</td><td>${toBRL(row.juros)}</td><td>${toBRL(row.amort)}</td><td>${toBRL(row.saldo)}</td></tr>`;
+      });
+      html += '</tbody></table>';
+      wrap.innerHTML = html;
+    }
+
+    document.getElementById('calcBtn').addEventListener('click', calculate);
+    document.getElementById('loanForm').addEventListener('submit', function(e){ e.preventDefault(); calculate(); });
+    document.getElementById('resetBtn').addEventListener('click', function(){
+      document.getElementById('principal').value = 5000;
+      document.getElementById('rate').value = 2;
+      document.getElementById('n').value = 12;
+      document.getElementById('rateUnit').value = 'perPeriod';
+      document.getElementById('mode').value = 'price';
+      document.getElementById('monthly').textContent = '—';
+      document.getElementById('totalPaid').textContent = '—';
+      document.getElementById('totalInterest').textContent = '—';
+      document.getElementById('scheduleWrap').innerHTML = '';
+    });
+
+    // calcular ao carregar
+    calculate();
+  </script>
+</body>
+</html>
